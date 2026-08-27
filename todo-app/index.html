@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>To‑Do (Local Storage) — Mi App</title>
+  <style>
+    :root{--bg:#f6f8fa;--card:#fff;--muted:#6b7280;--accent:#2563eb;--radius:10px;--maxwidth:760px}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial;background:linear-gradient(180deg,#eef2ff,var(--bg));color:#0f172a;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .container{width:100%;max-width:var(--maxwidth);background:var(--card);border-radius:var(--radius);padding:20px;box-shadow:0 6px 20px rgba(2,6,23,0.08)}
+    h1{margin:0 0 12px 0;font-size:1.4rem}
+    .task-form{display:flex;gap:8px;margin-bottom:12px}
+    .task-form input{flex:1;padding:10px 12px;border:1px solid #e6edf3;border-radius:8px;font-size:1rem}
+    .task-form button{background:var(--accent);color:white;border:none;padding:10px 14px;border-radius:8px;cursor:pointer}
+    .controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+    .filters .filter{background:transparent;border:1px solid transparent;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--muted)}
+    .filters .filter.active{background:rgba(37,99,235,0.12);color:var(--accent);border:1px solid rgba(37,99,235,0.15)}
+    .actions button{background:transparent;border:1px solid #e6edf3;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--muted)}
+    .tasks-list{list-style:none;padding:0;margin:0 0 12px 0;display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
+    .task{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;border:1px solid #f0f4f8}
+    .task .text{flex:1;word-break:break-word}
+    .task.completed .text{text-decoration:line-through;color:var(--muted)}
+    .task .actions{display:flex;gap:6px}
+    .icon-btn{background:transparent;border:1px solid #e6edf3;padding:6px;border-radius:6px;cursor:pointer;color:var(--muted)}
+    .edit-input{width:100%;padding:6px 8px;border-radius:6px;border:1px solid #e6edf3}
+    .footer{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:0.95rem}
+    @media (max-width:520px){.controls{flex-direction:column;align-items:stretch}.actions{display:flex;justify-content:flex-end;gap:8px}}
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Lista de tareas (localStorage)</h1>
+
+    <form id="task-form" class="task-form" autocomplete="off">
+      <input id="task-input" type="text" placeholder="Añadir una nueva tarea..." required />
+      <button type="submit">Añadir</button>
+    </form>
+
+    <div class="controls">
+      <div class="filters">
+        <button class="filter active" data-filter="all">Todas</button>
+        <button class="filter" data-filter="active">Activas</button>
+        <button class="filter" data-filter="completed">Completadas</button>
+      </div>
+
+      <div class="actions">
+        <button id="clear-completed">Borrar completadas</button>
+        <button id="export-tasks">Exportar</button>
+        <input id="import-file" type="file" accept="application/json" style="display:none" />
+        <button id="import-tasks">Importar</button>
+      </div>
+    </div>
+
+    <ul id="tasks-list" class="tasks-list" aria-live="polite"></ul>
+
+    <footer class="footer">
+      <span id="task-count">0 tareas</span>
+      <small style="color:var(--muted)">Los datos se guardan en tu navegador.</small>
+    </footer>
+  </main>
+
+  <script>
+    // To-Do único archivo con localStorage
+    const STORAGE_KEY = 'todo_app_tasks_v1';
+
+    const taskForm = document.getElementById('task-form');
+    const taskInput = document.getElementById('task-input');
+    const tasksList = document.getElementById('tasks-list');
+    const taskCount = document.getElementById('task-count');
+
+    const filters = document.querySelectorAll('.filter');
+    const clearCompletedBtn = document.getElementById('clear-completed');
+    const exportBtn = document.getElementById('export-tasks');
+    const importBtn = document.getElementById('import-tasks');
+    const importFileInput = document.getElementById('import-file');
+
+    let tasks = [];
+    let currentFilter = 'all';
+
+    function saveTasks() { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); }
+    function loadTasks(){ const raw = localStorage.getItem(STORAGE_KEY); if(!raw) return; try{ tasks = JSON.parse(raw) }catch(e){ console.error('parse',e); tasks=[] }}
+    function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8) }
+
+    function renderTasks(){
+      tasksList.innerHTML = '';
+      const filtered = tasks.filter(t=>{ if(currentFilter==='active') return !t.done; if(currentFilter==='completed') return t.done; return true })
+      filtered.forEach(task=>{
+        const li = document.createElement('li'); li.className = 'task' + (task.done ? ' completed' : ''); li.dataset.id = task.id;
+        const checkbox = document.createElement('input'); checkbox.type='checkbox'; checkbox.checked = task.done; checkbox.addEventListener('change', ()=>toggleDone(task.id));
+        const textWrap = document.createElement('div'); textWrap.className='text';
+        const textNode = document.createElement('span'); textNode.textContent = task.text; textNode.title = task.text; textWrap.appendChild(textNode);
+        const actions = document.createElement('div'); actions.className='actions';
+        const editBtn = document.createElement('button'); editBtn.className='icon-btn'; editBtn.title='Editar'; editBtn.textContent='✏️'; editBtn.addEventListener('click', ()=>startEdit(task.id, textNode));
+        const deleteBtn = document.createElement('button'); deleteBtn.className='icon-btn'; deleteBtn.title='Eliminar'; deleteBtn.textContent='🗑️'; deleteBtn.addEventListener('click', ()=>deleteTask(task.id));
+        actions.appendChild(editBtn); actions.appendChild(deleteBtn);
+        li.appendChild(checkbox); li.appendChild(textWrap); li.appendChild(actions);
+        tasksList.appendChild(li);
+      });
+      taskCount.textContent = `${tasks.length} tarea${tasks.length!==1?'s':''}`;
+    }
+
+    function addTask(text){ const task={id:uid(),text:text.trim(),done:false,createdAt:new Date().toISOString()}; tasks.unshift(task); saveTasks(); renderTasks() }
+    function toggleDone(id){ const t=tasks.find(x=>x.id===id); if(!t) return; t.done=!t.done; saveTasks(); renderTasks() }
+    function deleteTask(id){ tasks=tasks.filter(t=>t.id!==id); saveTasks(); renderTasks() }
+
+    function startEdit(id, textNode){ const li = textNode.closest('.task'); const t = tasks.find(x=>x.id===id); if(!t||!li) return; const input = document.createElement('input'); input.className='edit-input'; input.value=t.text; textNode.replaceWith(input); input.focus(); input.setSelectionRange(input.value.length,input.value.length);
+      function finish(save){ if(save){ const newVal = input.value.trim(); if(newVal) t.text=newVal } saveTasks(); renderTasks() }
+      input.addEventListener('blur', ()=>finish(true)); input.addEventListener('keydown',(e)=>{ if(e.key==='Enter') finish(true); if(e.key==='Escape') finish(false) })
+    }
+
+    function clearCompleted(){ tasks = tasks.filter(t=>!t.done); saveTasks(); renderTasks() }
+
+    function exportTasks(){ const data = JSON.stringify(tasks,null,2); const blob = new Blob([data],{type:'application/json'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download='tasks.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url) }
+
+    function importTasksFile(file){ const reader = new FileReader(); reader.onload = ()=>{ try{ const imported = JSON.parse(reader.result); if(!Array.isArray(imported)) throw new Error('Formato inválido'); const normalized = imported.map(it=>({ id: it.id||uid(), text: String(it.text||'').trim(), done: !!it.done, createdAt: it.createdAt||new Date().toISOString() })).filter(it=>it.text); tasks = normalized.concat(tasks); saveTasks(); renderTasks() }catch(e){ alert('Error al importar: '+e.message) } }; reader.readAsText(file) }
+
+    taskForm.addEventListener('submit',(e)=>{ e.preventDefault(); const text = taskInput.value; if(!text.trim()) return; addTask(text); taskInput.value=''; })
+    filters.forEach(btn=>{ btn.addEventListener('click',()=>{ filters.forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentFilter = btn.dataset.filter; renderTasks() }) })
+    clearCompletedBtn.addEventListener('click',()=>{ if(!confirm('¿Eliminar todas las tareas completadas?')) return; clearCompleted() })
+    exportBtn.addEventListener('click', exportTasks)
+    importBtn.addEventListener('click', ()=> importFileInput.click())
+    importFileInput.addEventListener('change',(e)=>{ const f = e.target.files && e.target.files[0]; if(f) importTasksFile(f); importFileInput.value = '' })
+
+    loadTasks(); renderTasks();
+
+  </script>
+</body>
+</html>
